@@ -1,6 +1,13 @@
-import { PrismaClient, type Employee, type Tool, type ToolCondition } from "@prisma/client";
 import { hash } from "@node-rs/argon2";
+import {
+  PrismaClient,
+  type Employee,
+  type Tool,
+  type ToolCondition,
+} from "@prisma/client";
 import { randomCode } from "../src/lib/code-generator";
+
+// TYPE type Employee, type Tool, type ToolCondition
 
 const prisma = new PrismaClient();
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000);
@@ -63,7 +70,13 @@ async function main(): Promise<void> {
   }
   // 1 karyawan nonaktif untuk uji
   await prisma.employee.create({
-    data: { code: uniq("EMPLOYEE"), name: "Eko Nonaktif", department: "Produksi", position: "Operator", isActive: false },
+    data: {
+      code: uniq("EMPLOYEE"),
+      name: "Eko Nonaktif",
+      department: "Produksi",
+      position: "Operator",
+      isActive: false,
+    },
   });
 
   const toolData: [string, string, string, string, string, ToolCondition][] = [
@@ -81,17 +94,38 @@ async function main(): Promise<void> {
     ["Heat Gun", "Pemanas", "Bosch", "GHG 500", "Rak D2", "GOOD"],
     ["Bor Impact", "Bor", "DeWalt", "DCD796", "Rak A1", "MAINTENANCE"],
     ["Gerinda Meja", "Gerinda", "Krisbow", "KW1500", "Rak A3", "DAMAGED"],
-    ["Kompresor Mini", "Pneumatik", "Ingco", "AC25", "Rak D3", "AWAITING_REPLACEMENT"],
+    [
+      "Kompresor Mini",
+      "Pneumatik",
+      "Ingco",
+      "AC25",
+      "Rak D3",
+      "AWAITING_REPLACEMENT",
+    ],
   ];
   const tools: Tool[] = [];
   for (const [name, category, brand, model, location, condition] of toolData) {
     const t = await prisma.tool.create({
-      data: { code: uniq("TOOL"), name, category, brand, model, location, condition },
+      data: {
+        code: uniq("TOOL"),
+        name,
+        category,
+        brand,
+        model,
+        location,
+        condition,
+      },
     });
     tools.push(t);
     if (condition !== "GOOD") {
       await prisma.toolConditionLog.create({
-        data: { toolId: t.id, toCondition: condition, note: "Data awal (seed)", source: "SYSTEM", changedById: admin.id },
+        data: {
+          toolId: t.id,
+          toCondition: condition,
+          note: "Data awal (seed)",
+          source: "SYSTEM",
+          changedById: admin.id,
+        },
       });
     }
   }
@@ -100,9 +134,17 @@ async function main(): Promise<void> {
   const loan = (toolIdx: number, empIdx: number, h: number) =>
     prisma.$transaction([
       prisma.toolLoan.create({
-        data: { toolId: tools[toolIdx].id, employeeId: employees[empIdx].id, processedById: staff.id, borrowedAt: hoursAgo(h) },
+        data: {
+          toolId: tools[toolIdx].id,
+          employeeId: employees[empIdx].id,
+          processedById: staff.id,
+          borrowedAt: hoursAgo(h),
+        },
       }),
-      prisma.tool.update({ where: { id: tools[toolIdx].id }, data: { status: "BORROWED" } }),
+      prisma.tool.update({
+        where: { id: tools[toolIdx].id },
+        data: { status: "BORROWED" },
+      }),
     ]);
   await loan(0, 0, 30); // > 24 jam -> merah
   await loan(2, 2, 3);
@@ -123,7 +165,9 @@ async function main(): Promise<void> {
     },
   });
 
-  console.log(`Seed selesai. Admin: ${admin.username} / (SEED_ADMIN_PASSWORD). Petugas: petugas / Petugas123!`);
+  console.log(
+    `Seed selesai. Admin: ${admin.username} / (SEED_ADMIN_PASSWORD). Petugas: petugas / Petugas123!`,
+  );
 }
 
 main().finally(() => prisma.$disconnect());
