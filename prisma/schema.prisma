@@ -1,0 +1,138 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+enum ToolCondition {
+  GOOD
+  DAMAGED
+  MAINTENANCE
+  AWAITING_REPLACEMENT
+  RETIRED
+}
+
+enum ToolStatus {
+  AVAILABLE
+  BORROWED
+}
+
+enum ConditionChangeSource {
+  ADMIN_EDIT
+  STATION_REPORT
+  REPLACEMENT
+  SYSTEM
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  username     String   @unique
+  passwordHash String
+  role         Role
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  loansProcessed    ToolLoan[]          @relation("LoanProcessedBy")
+  returnsProcessed  ToolLoan[]          @relation("ReturnProcessedBy")
+  conditionChanges  ToolConditionLog[]
+}
+
+model Employee {
+  id         String   @id @default(cuid())
+  code       String   @unique // EMP-XXXXXX (acak)
+  name       String
+  department String
+  position   String
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  loans    ToolLoan[] @relation("LoanBorrower")
+  returns  ToolLoan[] @relation("LoanReturner")
+}
+
+model Tool {
+  id        String        @id @default(cuid())
+  code      String        @unique // TL-XXXXXX (acak), 1 kode = 1 tool fisik
+  name      String
+  category  String
+  brand     String?
+  model     String?
+  location  String
+  condition ToolCondition @default(GOOD)
+  status    ToolStatus    @default(AVAILABLE) // disinkronkan di dalam transaksi pinjam/kembali
+  notes     String?
+  createdAt DateTime      @default(now())
+
+  // Tool lama menunjuk ke penggantinya
+  replacedById String? @unique
+  replacedBy   Tool?   @relation("Replacement", fields: [replacedById], references: [id])
+  replaces     Tool?   @relation("Replacement")
+
+  loans         ToolLoan[]
+  conditionLogs ToolConditionLog[]
+
+  @@index([condition])
+  @@index([status])
+}
+
+model ToolLoan {
+  id                      String         @id @default(cuid())
+  toolId                  String
+  employeeId              String // peminjam asli
+  processedById           String // petugas pencatat pinjam (dari session)
+  borrowedAt              DateTime       @default(now())
+  returnedAt              DateTime?
+  returnedByEmployeeId    String? // pengembali (wajib saat returnedAt terisi, dijaga CHECK di DB)
+  returnedProcessedById   String? // petugas pencatat kembali
+  returnedByOther         Boolean        @default(false)
+  conditionOnReturn       ToolCondition?
+
+  tool              Tool      @relation(fields: [toolId], references: [id])
+  employee          Employee  @relation("LoanBorrower", fields: [employeeId], references: [id])
+  processedBy       User      @relation("LoanProcessedBy", fields: [processedById], references: [id])
+  returnedByEmployee Employee? @relation("LoanReturner", fields: [returnedByEmployeeId], references: [id])
+  returnedProcessedBy User?   @relation("ReturnProcessedBy", fields: [returnedProcessedById], references: [id])
+
+  @@index([toolId])
+  @@index([employeeId])
+  @@index([returnedByEmployeeId])
+  @@index([borrowedAt])
+  @@index([returnedAt])
+}
+
+// Riwayat perubahan kondisi tool
+model ToolConditionLog {
+  id            String                @id @default(cuid())
+  toolId        String
+  fromCondition ToolCondition?
+  toCondition   ToolCondition
+  note          String?
+  source        ConditionChangeSource
+  changedById   String // dari session
+  createdAt     DateTime              @default(now())
+
+  tool      Tool @relation(fields: [toolId], references: [id])
+  changedBy User @relation(fields: [changedById], references: [id])
+
+  @@index([toolId, createdAt])
+}
+
+// Rate limit login (disimpan di DB agar cocok untuk serverless)
+model LoginAttempt {
+  id        String   @id @default(cuid())
+  key       String // username + IP
+  success   Boolean
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+}
